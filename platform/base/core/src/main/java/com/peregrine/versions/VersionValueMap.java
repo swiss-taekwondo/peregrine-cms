@@ -4,12 +4,14 @@ import com.google.common.collect.ImmutableBiMap;
 import org.apache.sling.api.resource.ValueMap;
 import org.apache.sling.api.wrappers.ValueMapDecorator;
 
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static java.util.Objects.nonNull;
 import static org.apache.jackrabbit.JcrConstants.*;
 
 public final class VersionValueMap extends ValueMapDecorator {
@@ -22,9 +24,22 @@ public final class VersionValueMap extends ValueMapDecorator {
 
     private final ValueMap base;
 
+    /**
+     * Versions store an identifier for every node (jcr:frozenUuid), but only referenceable nodes have a jcr:uuid.
+     * For the others it is hidden, so a node reads the same in the labelled version as in the current content.
+     */
+    private final boolean referenceable;
+
     public VersionValueMap(final ValueMap base) {
         super(base);
         this.base = base;
+        final String[] mixins = base.get(JCR_FROZENMIXINTYPES, String[].class);
+        referenceable = nonNull(mixins) && Arrays.stream(mixins)
+                .anyMatch(m -> MIX_REFERENCEABLE.equals(m) || MIX_VERSIONABLE.equals(m));
+    }
+
+    private boolean isHidden(final Object name) {
+        return !referenceable && (JCR_UUID.equals(name) || JCR_FROZENUUID.equals(name));
     }
 
     public static String freezePropName(final Object name) {
@@ -59,6 +74,10 @@ public final class VersionValueMap extends ValueMapDecorator {
 
     @Override
     public Object get(final Object name) {
+        if (isHidden(name)) {
+            return null;
+        }
+
         return Optional.ofNullable(name)
                 .map(VersionValueMap::freezePropName)
                 .map(super::get)
@@ -67,6 +86,10 @@ public final class VersionValueMap extends ValueMapDecorator {
 
     @Override
     public <T> T get(final String name, final Class<T> type) {
+        if (isHidden(name)) {
+            return null;
+        }
+
         return Optional.ofNullable(name)
                 .map(VersionValueMap::freezePropName)
                 .map(x -> super.get(x, type))
@@ -75,6 +98,10 @@ public final class VersionValueMap extends ValueMapDecorator {
 
     @Override
     public <T> T get(final String name, final T defaultValue) {
+        if (isHidden(name)) {
+            return defaultValue;
+        }
+
         return Optional.ofNullable(name)
                 .map(VersionValueMap::freezePropName)
                 .map(x -> super.get(x, defaultValue))
@@ -83,6 +110,10 @@ public final class VersionValueMap extends ValueMapDecorator {
 
     @Override
     public boolean containsKey(final Object name) {
+        if (isHidden(name)) {
+            return false;
+        }
+
         return Optional.ofNullable(name)
                 .map(VersionValueMap::freezePropName)
                 .map(super::containsKey)
@@ -93,6 +124,7 @@ public final class VersionValueMap extends ValueMapDecorator {
     public Set<String> keySet() {
         return super.keySet().stream()
                 .filter(VersionValueMap::isNotUnfrozenPropName)
+                .filter(name -> !isHidden(name))
                 .map(VersionValueMap::unfreezePropName)
                 .collect(Collectors.toSet());
     }
@@ -101,6 +133,7 @@ public final class VersionValueMap extends ValueMapDecorator {
     public Set<Entry<String, Object>> entrySet() {
         return super.entrySet().stream()
                 .filter(e -> VersionValueMap.isNotUnfrozenPropName(e.getKey()))
+                .filter(e -> !isHidden(e.getKey()))
                 .map(e -> Map.entry(unfreezePropName(e.getKey()), e.getValue()))
                 .collect(Collectors.toSet());
     }

@@ -1,11 +1,18 @@
 package com.peregrine.versions;
 
 import org.apache.sling.api.resource.*;
+import org.apache.sling.api.adapter.AdapterManager;
 import org.apache.sling.api.wrappers.DeepReadValueMapDecorator;
 
+import com.peregrine.adaption.PerAsset;
+import com.peregrine.adaption.PerPage;
+import com.peregrine.adaption.impl.PeregrineAdapterFactory;
+
+import java.io.InputStream;
 import java.util.Iterator;
 
 import static com.peregrine.commons.Strings.SLASH;
+import static com.peregrine.commons.util.PerConstants.JCR_CONTENT;
 import static com.peregrine.commons.util.PerConstants.SLING_RESOURCE_TYPE;
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -150,11 +157,25 @@ public final class VersionedResource extends ResourceWrapper {
 
     @Override
     public ResourceMetadata getResourceMetadata() {
-        if (hasVersion()) {
-            return version.getResourceMetadata();
+        if (!hasVersion()) {
+            return super.getResourceMetadata();
         }
 
-        return super.getResourceMetadata();
+        final ResourceMetadata versionMetadata = version.getResourceMetadata();
+        final Resource base = getResource();
+        if (base == version) {
+            return versionMetadata;
+        }
+
+        // Keep how the request was resolved (resolutionPath, resolutionPathInfo = ".json", selectors...) from the
+        // current resource: the version node knows nothing of the request, and without the extension Sling falls
+        // back to the stream servlet, which redirects to a "directory" URL (…/_jcr_content/).
+        final ResourceMetadata metadata = new ResourceMetadata();
+        metadata.putAll(versionMetadata);
+        final ResourceMetadata baseMetadata = base.getResourceMetadata();
+        metadata.setResolutionPath(baseMetadata.getResolutionPath());
+        metadata.setResolutionPathInfo(baseMetadata.getResolutionPathInfo());
+        return metadata;
     }
 
     @Override
@@ -167,8 +188,51 @@ public final class VersionedResource extends ResourceWrapper {
             return type.cast(getValueMap());
         }
 
+        if (InputStream.class.equals(type)) {
+            final InputStream stream = getVersionStream();
+            if (nonNull(stream)) {
+                return type.cast(stream);
+            }
+        }
+
+        // Adapt this resource, not the current (draft) node it wraps: Sling Models, pages and assets then read the
+        // labelled version through getValueMap() and getChild()
+        final AdapterType adapter = adaptThis(type);
+        if (nonNull(adapter)) {
+            return adapter;
+        }
+
+        // Types only the underlying node provides (Node, Session, ...)
         if (hasResource()) {
             return super.adaptTo(type);
+        }
+
+        return null;
+    }
+
+    private <AdapterType> AdapterType adaptThis(final Class<AdapterType> type) {
+        final AdapterManager adapterManager = VersionedAdapterManagerBinder.getAdapterManager();
+        if (nonNull(adapterManager)) {
+            return adapterManager.getAdapter(this, type);
+        }
+
+        // Outside OSGi (tests): at least pages and assets
+        if (PerPage.class.equals(type) || PerAsset.class.equals(type)) {
+            return PeregrineAdapterFactory.adapt(this, type);
+        }
+
+        return null;
+    }
+
+    /** The binary of the version: a versioned jcr:content, or the jcr:content of a file whose content is versioned. */
+    private InputStream getVersionStream() {
+        if (hasVersion()) {
+            return version.adaptTo(InputStream.class);
+        }
+
+        final VersionedResource content = unwrap(getChild(JCR_CONTENT));
+        if (nonNull(content) && content.hasVersion()) {
+            return content.getVersion().adaptTo(InputStream.class);
         }
 
         return null;

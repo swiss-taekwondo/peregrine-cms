@@ -74,6 +74,21 @@ public class PeregrineAdapterFactory
 {
     private static final Logger log = LoggerFactory.getLogger(PeregrineAdapterFactory.class);
 
+    private static final PeregrineAdapterFactory INSTANCE = new PeregrineAdapterFactory();
+
+    /**
+     * Adapts the given object itself rather than the object it wraps. Resource and resolver wrappers (such as the
+     * versioning ones) use this so that pages, assets and the page manager read through the wrapper.
+     *
+     * @param adaptable Resource or Resource Resolver to adapt
+     * @param type Peregrine type to adapt to
+     * @param <AdapterType> Desired type
+     * @return The adapted object or null
+     */
+    public static <AdapterType> AdapterType adapt(final Object adaptable, final Class<AdapterType> type) {
+        return INSTANCE.getAdapter(adaptable, type);
+    }
+
     @Override
     public <AdapterType> AdapterType getAdapter(Object adaptable,
                                                 Class<AdapterType> type) {

@@ -1,7 +1,10 @@
 package com.peregrine.versions;
 
 import com.google.common.collect.Iterators;
+import com.peregrine.adaption.PerPageManager;
+import com.peregrine.adaption.impl.PeregrineAdapterFactory;
 import com.peregrine.commons.util.PerUtil;
+import org.apache.sling.api.adapter.AdapterManager;
 import org.apache.sling.api.resource.LoginException;
 import org.apache.sling.api.resource.NonExistingResource;
 import org.apache.sling.api.resource.PersistenceException;
@@ -10,6 +13,7 @@ import org.apache.sling.api.resource.ResourceResolver;
 import org.apache.sling.api.resource.ResourceUtil;
 import org.apache.sling.api.resource.SyntheticResource;
 import org.apache.sling.api.wrappers.ResourceResolverWrapper;
+import org.apache.jackrabbit.JcrConstants;
 
 import javax.jcr.Node;
 import javax.jcr.RepositoryException;
@@ -126,10 +130,68 @@ public final class VersioningResourceResolver extends ResourceResolverWrapper {
 
     @Override
     public Resource getResource(final String path) {
-        return Optional.ofNullable(path)
-                .map(resolver::getResource)
-                .map(this::wrap)
-                .orElse(null);
+        if (isNull(path)) {
+            return null;
+        }
+
+        final Resource resource = resolver.getResource(path);
+        if (nonNull(resource)) {
+            return wrap(resource);
+        }
+
+        return getFromVersionOnly(path);
+    }
+
+    /**
+     * A node deleted from the current content but still part of the labelled version, e.g. a component removed
+     * from a page or a child removed from an object without publishing yet. Only works while the versioned node
+     * itself (the page's jcr:content or the object) still exists.
+     */
+    private Resource getFromVersionOnly(final String path) {
+        if (!isForcedPath(path)) {
+            return null;
+        }
+
+        if (path.contains(_JCR_CONTENT_)) {
+            final String contentPath = substringBeforeLast(path, _JCR_CONTENT_) + SLASH + JCR_CONTENT;
+            final String relativePath = substringAfterLast(path, _JCR_CONTENT_);
+            return Optional.ofNullable(resolver.getResource(contentPath))
+                    .map(this::getVersionedNode)
+                    .map(version -> version.getChild(relativePath))
+                    .map(child -> (Resource) new VersionedResource(this, ResourceUtil.getParent(path), child))
+                    .orElse(null);
+        }
+
+        String relativePath = ResourceUtil.getName(path);
+        String ancestorPath = ResourceUtil.getParent(path);
+        while (nonNull(ancestorPath) && isForcedPath(ancestorPath)) {
+            final Resource ancestor = resolver.getResource(ancestorPath);
+            if (nonNull(ancestor)) {
+                if (!forceVersion(ancestor) || PerUtil.isJcrContent(ancestor) || !isNodeVersionable(ancestor)) {
+                    return null;
+                }
+
+                final String childPath = relativePath;
+                return Optional.ofNullable(getVersionedNode(ancestor))
+                        .map(version -> version.getChild(childPath))
+                        .map(child -> (Resource) new VersionedResource(this, ResourceUtil.getParent(path), child))
+                        .orElse(null);
+            }
+
+            relativePath = ResourceUtil.getName(ancestorPath) + SLASH + relativePath;
+            ancestorPath = ResourceUtil.getParent(ancestorPath);
+        }
+
+        return null;
+    }
+
+    private boolean isForcedPath(final String path) {
+        if (OBJECT_DEFINITIONS.matcher(path).matches()
+                || exemptedPaths.stream().anyMatch(p -> path.equals(p) || path.startsWith(p + SLASH))) {
+            return false;
+        }
+
+        return forcedPaths.stream().anyMatch(path::startsWith);
     }
 
     public Resource wrap(final Resource resource) {
@@ -178,12 +240,61 @@ public final class VersioningResourceResolver extends ResourceResolverWrapper {
             return new VersionedResource(this, resource);
         }
 
+        // Nodes versioned as a whole rather than through a jcr:content child (e.g. per:Object)
+        final Resource ownVersion = getNodeLevelVersion(resource);
+        if (nonNull(ownVersion)) {
+            return new VersionedResource(this, resource, ownVersion);
+        }
+
+        // Descendants of such a node are read from the node's version
+        final Resource ancestorVersion = getVersionFromNodeLevelAncestor(resource);
+        if (nonNull(ancestorVersion)) {
+            return new VersionedResource(this, resource, ancestorVersion);
+        }
+
+        return null;
+    }
+
+    private static boolean isNodeVersionable(final Resource resource) {
+        final String[] mixins = resource.getValueMap().get(JcrConstants.JCR_MIXINTYPES, String[].class);
+        return nonNull(mixins) && Arrays.asList(mixins).contains(JcrConstants.MIX_VERSIONABLE);
+    }
+
+    private Resource getNodeLevelVersion(final Resource resource) {
+        if (PerUtil.isJcrContent(resource) || !isNodeVersionable(resource)) {
+            return null;
+        }
+
+        return getVersionedNode(resource);
+    }
+
+    private Resource getVersionFromNodeLevelAncestor(final Resource resource) {
+        String relativePath = resource.getName();
+        Resource ancestor = resource.getParent();
+        while (nonNull(ancestor) && forceVersion(ancestor) && !PerUtil.isJcrContent(ancestor)) {
+            if (isNodeVersionable(ancestor)) {
+                final String childPath = relativePath;
+                return Optional.ofNullable(getVersionedNode(ancestor))
+                        .map(version -> version.getChild(childPath))
+                        .orElse(null);
+            }
+
+            relativePath = ancestor.getName() + SLASH + relativePath;
+            ancestor = ancestor.getParent();
+        }
+
         return null;
     }
 
     private Iterator<Resource> wrap(final Iterator<Resource> iterator) {
         return Iterators.filter(Iterators.transform(iterator, this::wrap), Objects::nonNull);
     }
+
+    /**
+     * Object definitions (schemas and dialogs that tell how objects are edited and rendered) are configuration, not
+     * content: they are never published, so every view reads them as they are.
+     */
+    private static final java.util.regex.Pattern OBJECT_DEFINITIONS = java.util.regex.Pattern.compile("^/content/[^/]+/object-definitions(/.*)?$");
 
     private boolean forceVersion(final Resource resource) {
         if (exemptedPrimaryTypes.stream()
@@ -194,7 +305,7 @@ public final class VersioningResourceResolver extends ResourceResolverWrapper {
         }
 
         final String path = resource.getPath();
-        if (exemptedPaths.stream().anyMatch(path::equals)) {
+        if (exemptedPaths.stream().anyMatch(path::equals) || OBJECT_DEFINITIONS.matcher(path).matches()) {
             return false;
         }
 
@@ -232,10 +343,16 @@ public final class VersioningResourceResolver extends ResourceResolverWrapper {
 
     @Override
     public <AdapterType> AdapterType adaptTo(final Class<AdapterType> type) {
-        return Optional.of(getClass())
-                .filter(type::isAssignableFrom)
-                .map(type::cast)
-                .orElseGet(() -> resolver.adaptTo(type));
+        if (type.isAssignableFrom(getClass())) {
+            return type.cast(this);
+        }
+
+        // Adapt this resolver, not the one it wraps: the page manager then finds pages in the labelled version
+        final AdapterManager adapterManager = VersionedAdapterManagerBinder.getAdapterManager();
+        final AdapterType adapter = nonNull(adapterManager)
+                ? adapterManager.getAdapter(this, type)
+                : PerPageManager.class.equals(type) ? PeregrineAdapterFactory.adapt(this, type) : null;
+        return nonNull(adapter) ? adapter : resolver.adaptTo(type);
     }
 
     @Override

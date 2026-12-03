@@ -154,6 +154,11 @@ public class PageMerge implements Use {
     }
 
     public Map getMerged(Resource resource) {
+        // Missing when the template (or a parent template) is not visible, e.g. not published in the Published view
+        if(resource == null) {
+            log.warn("Template not found while merging {}: rendering without it", request.getResource().getPath());
+            return Collections.<String, String> emptyMap();
+        }
         log.debug("getMerge({})", resource.getPath());
         try {
             Resource content = resource.getChild(JCR_CONTENT);
@@ -161,10 +166,11 @@ public class PageMerge implements Use {
             Map page = modelFactory
                 .exportModelForResource(content, JACKSON, Map.class, Collections.emptyMap());
             String templatePath = (String) page.get(TEMPLATE);
-            if(templatePath == null) {
-                if(compile(REGEX_TEMPLATES).matcher(resource.getParent().getPath()).find()) {
-                    if(resource.getParent().getResourceType().equals(PAGE_PRIMARY_TYPE)) {
-                        templatePath = resource.getParent().getPath();
+            Resource parent = resource.getParent();
+            if(templatePath == null && parent != null) {
+                if(compile(REGEX_TEMPLATES).matcher(parent.getPath()).find()) {
+                    if(PAGE_PRIMARY_TYPE.equals(parent.getResourceType())) {
+                        templatePath = parent.getPath();
                     }
                 }
             }
