@@ -25,50 +25,33 @@ package com.peregrine.admin.servlets;
  * #L%
  */
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.peregrine.admin.cdn.CdnChanges;
+import com.peregrine.admin.cdn.CdnPublisher;
 import com.peregrine.admin.resource.AdminResourceHandler;
+import com.peregrine.admin.resource.GeminiGeneration;
 import com.peregrine.commons.util.PerConstants;
 import com.peregrine.commons.util.PerUtil;
-import com.peregrine.replication.PerReplicable;
 import com.peregrine.replication.Replication;
 import com.peregrine.replication.Replication.ReplicationException;
 import com.peregrine.replication.ReplicationUtil;
 import com.peregrine.replication.ReplicationsContainerWithDefault;
-import com.peregrine.admin.resource.GeminiGeneration;
-import com.peregrine.admin.resource.SmartPublishCoordinator;
-import org.apache.sling.api.resource.LoginException;
 import org.apache.sling.api.resource.Resource;
 import org.apache.sling.api.resource.ResourceResolver;
-import org.jetbrains.annotations.NotNull;
-import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Modified;
 import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.metatype.annotations.AttributeDefinition;
-import org.osgi.service.metatype.annotations.Designate;
-import org.osgi.service.metatype.annotations.ObjectClassDefinition;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.jcr.*;
-import javax.jcr.query.Query;
-import javax.jcr.query.QueryManager;
-import javax.jcr.query.QueryResult;
-import javax.jcr.version.Version;
-import javax.jcr.version.VersionHistory;
-import javax.jcr.version.VersionManager;
+import javax.jcr.Node;
+import javax.jcr.RepositoryException;
+import javax.jcr.Session;
 import javax.servlet.Servlet;
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 import static com.peregrine.admin.servlets.AdminPaths.RESOURCE_TYPE_DO_REPLICATION;
@@ -91,9 +74,9 @@ import static org.osgi.framework.Constants.SERVICE_VENDOR;
  * It is invoked like this:
  *      curl -X POST "http://localhost:8080/perapi/admin/repl.json/content/themeclean" -H  "accept: application/json" -H  "content-type: application/x-www-form-urlencoded" -d "name=defaultRepl&quot;deep=false"
  *
- * Smart Publish (draft, default true) is queued with the {@link SmartPublishCoordinator} and returns a jobId right
- * away (see publishStatus.json). Other replication waits until no Smart Publish batch is running. draft and callback
- * default to true; only "false" turns them off.
+ * Every publish runs synchronously, one at a time, and answers once it is done (no webhooks). Publishing labels each replicated
+ * resource's current content as Published. When the tenant has an enabled CDN publishing config ({@link CdnPublisher})
+ * the CDN is then told what changed; the response carries "cdn": true and, when that call failed, "cdnWarning".
  */
 @Component(
     service = Servlet.class,
@@ -104,37 +87,16 @@ import static org.osgi.framework.Constants.SERVICE_VENDOR;
         SLING_SERVLET_RESOURCE_TYPES + EQUALS + RESOURCE_TYPE_DO_REPLICATION
     }
 )
-@Designate(ocd = ReplicationServlet.Configuration.class)
 @SuppressWarnings("serial")
 public final class ReplicationServlet extends ReplicationServletBase {
-    @ObjectClassDefinition(
-            name = "Peregrine: Replication Servlet",
-            description = "Replicates resources via Sling renderers"
-    )
-    @interface Configuration {
-        @AttributeDefinition(
-                name = "Pre-publish Webhook Map",
-                description = "Pre-publish Webhook Configuration. Format: tenant = Webhook URL to call before replication",
-                required = false
-        )
-        String[] pre_publish_webhook_map();
-
-        @AttributeDefinition(
-                name = "Post-publish Webhook Map",
-                description = "Post-publish Webhook Configuration. Format: tenant = Webhook URL to call after replication",
-                required = false
-        )
-        String[] post_publish_webhook_map();
-    }
-
     public static final String DEACTIVATE = "deactivate";
     public static final String RESOURCES = "resources";
+    public static final String CDN_WARNING = "Changes may take a minute to appear";
 
-    private static final long EXCLUSIVE_LOCK_TIMEOUT_SECONDS = 120;
-    private static final Duration WEBHOOK_TIMEOUT = Duration.ofSeconds(60);
+    private static final long LOCK_TIMEOUT_SECONDS = 120;
 
-    private Map<String, String> prePublishWebhookMap = new HashMap<>();
-    private Map<String, String> postPublishWebhookMap = new HashMap<>();
+    /** Publishes run one at a time: each one checks in versions and moves the Published labels. */
+    private final ReentrantLock publishLock = new ReentrantLock(true);
 
     private final Logger logger = LoggerFactory.getLogger(getClass());
 
@@ -147,8 +109,8 @@ public final class ReplicationServlet extends ReplicationServletBase {
     @Reference
     private GeminiGeneration geminiGeneration;
 
-    @Reference
-    private SmartPublishCoordinator coordinator;
+    @Reference(cardinality = ReferenceCardinality.MULTIPLE, policy = ReferencePolicy.DYNAMIC)
+    private volatile List<CdnPublisher> cdnPublishers;
 
     protected ReplicationsContainerWithDefault getReplications() {
         return replications;
@@ -162,64 +124,57 @@ public final class ReplicationServlet extends ReplicationServletBase {
             final ResourceResolver resourceResolver
     ) throws IOException, ReplicationException, RepositoryException {
         final boolean deep = parseBoolean(request.getParameter("deep"));
-        // Smart Publish and the post-publish webhook are on unless explicitly turned off with "false"
-        final boolean draft = !"false".equalsIgnoreCase(request.getParameter("draft"));
-        final boolean callback = !"false".equalsIgnoreCase(request.getParameter("callback"));
-
         final boolean deactivate = parseBoolean(request.getParameter(DEACTIVATE));
+        final String[] resources = Optional.ofNullable(request.getParameterValues(RESOURCES)).orElse(new String[0]);
 
         final String tenant = getTenantNameFromResource(resource);
-        final String resourceType = resource.getResourceType();
-        final PublishRequest publishRequest = new PublishRequest(resource.getPath(), deep, callback,
-                draft && (resourceType.equals(PAGE_PRIMARY_TYPE) || resourceType.equals(OBJECT_PRIMARY_TYPE)),
-                Optional.ofNullable(request.getParameterValues(RESOURCES)).orElse(new String[0]));
-
-        if (draft && !deactivate) {
-            return queueSmartPublish(replication, resource, resourceResolver, tenant, publishRequest);
+        final CdnPublisher cdn = getCdnPublisher(tenant);
+        if (cdn == null) {
+            logger.info("No enabled 'Peregrine: CDN Publishing' config for tenant {}: the CDN is not notified", tenant);
         }
+        final CdnChanges changes = cdn == null ? null : new CdnChanges(cdn);
 
-        if (!lockExclusive()) {
+        if (!lock()) {
             return new ErrorResponse()
                     .setHttpErrorCode(SC_SERVICE_UNAVAILABLE)
-                    .setErrorMessage("A site publish is still running. Try again in a few minutes.");
+                    .setErrorMessage("Another publish is still running. Try again in a few minutes.");
         }
+        final List<Resource> replicated;
         try {
-            if (deactivate) {
-                return performDeactivation(replication, resource, callback, tenant);
-            }
-            return prepareResponse(resource, publish(replication, resourceResolver, tenant, List.of(publishRequest)));
+            replicated = deactivate
+                    ? deactivate(replication, resource, changes)
+                    : publish(replication, resourceResolver, resource, deep, resources, changes);
         } finally {
-            coordinator.exclusiveLock().unlock();
+            publishLock.unlock();
         }
+
+        // Outside the lock: the CDN fetches the Published versions back from Peregrine
+        return cdn == null
+                ? prepareResponse(resource, replicated)
+                : prepareCdnResponse(resource, replicated, cdn.publish(changes), cdn.isDryRun() ? changes : null);
     }
 
-    /** Publishes one or more requests (several when Smart Publish requests were combined into one batch). */
     private List<Resource> publish(
             final Replication replication,
             final ResourceResolver resourceResolver,
-            final String tenant,
-            final List<PublishRequest> requests
+            final Resource resource,
+            final boolean deep,
+            final String[] resources,
+            final CdnChanges cdnChanges
     ) throws IOException, ReplicationException, RepositoryException {
         List<Resource> toBeReplicated = new LinkedList<>();
-        for (final PublishRequest publishRequest : requests) {
-            final Resource resource = resourceResolver.getResource(publishRequest.path);
-            if (resource == null) {
-                logger.warn("Skipping {}: it no longer exists", publishRequest.path);
-                continue;
-            }
-            final PerUtil.ResourceChecker tenantChecker = new ReplicationUtil.TenantOwnedResourceChecker(resource);
-            listMissingResources(resource, tenantChecker, publishRequest.deep, toBeReplicated);
-            for (final Resource r : Arrays.stream(publishRequest.resources)
-                    .map(resourceResolver::getResource)
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toList())) {
-                listMissingResources(r, tenantChecker, publishRequest.deep, toBeReplicated);
-            }
+        final PerUtil.ResourceChecker tenantChecker = new ReplicationUtil.TenantOwnedResourceChecker(resource);
+        listMissingResources(resource, tenantChecker, deep, toBeReplicated);
+        for (final Resource r : Arrays.stream(resources)
+                .map(resourceResolver::getResource)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList())) {
+            listMissingResources(r, tenantChecker, deep, toBeReplicated);
+        }
 
-            // Remove source from the list if it's an assets folder
-            if (resourceManagement.isAssetsFolder(resource)) {
-                toBeReplicated.remove(resource);
-            }
+        // Remove source from the list if it's an assets folder
+        if (resourceManagement.isAssetsFolder(resource)) {
+            toBeReplicated.remove(resource);
         }
 
         toBeReplicated = replication.prepare(toBeReplicated);
@@ -235,17 +190,12 @@ public final class ReplicationServlet extends ReplicationServletBase {
 
         logger.info("Replication triggered. Preparing {} resources for processing.", toBeReplicated.size());
 
-        // Iterate and generate AI content for assets before versioning
+        // Generate AI content for assets before versioning
         for (Resource r : toBeReplicated) {
-            boolean isAssetNode = isAsset(r);
-            logger.info("Evaluating resource in replication payload: path={}, isAsset={}", r.getPath(), isAssetNode);
-
-            if (isAssetNode) {
-                Node assetNode = r.adaptTo(Node.class);
+            if (isAsset(r)) {
                 try {
                     logger.info("Triggering AI metadata generation for asset: {}", r.getPath());
-                    geminiGeneration.generateAndApplyAltTextAndTranslations(assetNode, resourceResolver);
-                    logger.info("Finished AI metadata generation step for asset: {}", r.getPath());
+                    geminiGeneration.generateAndApplyAltTextAndTranslations(r.adaptTo(Node.class), resourceResolver);
                 } catch (Exception e) {
                     logger.error("Failed to generate AI alt text/translations for asset: {}", r.getPath(), e);
                 }
@@ -255,233 +205,103 @@ public final class ReplicationServlet extends ReplicationServletBase {
         // Save the session to persist new AI-generated properties
         resourceResolver.adaptTo(Session.class).save();
 
-        List<String> toBeReplicatedPaths = new ArrayList<>();
-        HashSet<String> allReplicatedPaths = new HashSet<>();
         streamReplicableResources(toBeReplicated)
-                .map(Resource::getPath)
-                .forEach(p -> {
+                .forEach(r -> {
+                    final String p = r.getPath();
+                    // Compared before the new Published version replaces the previous one
+                    final boolean assetMetadataChanged = cdnChanges != null && CdnChanges.isAssetContent(r)
+                            && CdnChanges.assetMetadataChanged(r);
                     try {
                         resourceManagement.createVersion(resourceResolver, p, PerConstants.PUBLISHED_LABEL);
-                        toBeReplicatedPaths.add(p);
-                        allReplicatedPaths.add(p);
                     } catch (final AdminResourceHandler.ManagementException e) {
                         logger.trace("Unable to create a version for path: {} ", p, e);
                     }
+                    if (cdnChanges != null) {
+                        cdnChanges.published(r, assetMetadataChanged);
+                    }
                 });
 
-        // Trigger the pre-publish Webhook before querying for drafts and checking out for the first path (Halts on failure)
-        String prePublishWebhook = prePublishWebhookMap.get(tenant);
-        String[] prePublishPaths = toBeReplicatedPaths.isEmpty() ? new String[0] : new String[]{ toBeReplicatedPaths.get(0) };
-        callWebhook(prePublishWebhook, prePublishPaths, "pre-publish", true);
-
-        // per:Page OR per:Object -> republish all pages (except published above) with label "Draft" or "Published"
-        if (requests.stream().anyMatch(r -> r.sweep)) {
-            Workspace workspace = resourceResolver.adaptTo(Session.class).getWorkspace();
-            QueryManager queryManager = workspace.getQueryManager();
-            VersionManager versionManager = workspace.getVersionManager();
-
-            // Find all pages
-            String pages = "/"+ CONTENT +"/"+ tenant +"/" + PAGES;
-
-            String statement =  "select * from [per:PageContent] as r " +
-                    "where ISDESCENDANTNODE(r, '"+ pages +"')";
-            Query query = queryManager.createQuery(statement, Query.JCR_SQL2);
-            QueryResult queryResult = query.execute();
-
-            List<Resource> publishedReferences = new ArrayList<>();
-            List<Resource> draftReferences = new ArrayList<>();
-            NodeIterator nodeIterator = queryResult.getNodes();
-            String draftLabel = "Draft";
-
-            try {
-                while (nodeIterator.hasNext()) {
-                    Node node = nodeIterator.nextNode();
-                    String nodePath = node.getPath();
-
-                    if (toBeReplicatedPaths.contains(nodePath)) {
-                        continue;
-                    }
-
-                    // Ignore specific folders
-                    if (!nodePath.startsWith(pages + "/css") &&
-                            !nodePath.startsWith(pages + "/js") &&
-                            !nodePath.startsWith(pages + "/skeleton-pages")) {
-
-                        Resource pageContent = resourceResolver.getResource(nodePath);
-                        PerReplicable replicable = pageContent.adaptTo(PerReplicable.class);
-
-                        if (replicable.isReplicated()) {
-                            // Create a Draft version to restore the latest changes after publishing
-                            if (replicable.isStale()) {
-                                VersionHistory versionHistory = versionManager.getVersionHistory(nodePath);
-
-                                if (versionManager.isCheckedOut(nodePath)){
-                                    try {
-                                        Version publishedVersion = versionHistory.getVersionByLabel(PUBLISHED_LABEL);
-                                        Version draftVersion = versionManager.checkin(nodePath);
-                                        versionManager.checkout(nodePath);
-                                        versionHistory.addVersionLabel(draftVersion.getName(), draftLabel, true);
-
-                                        logger.warn("Draft version created for {} at {}", nodePath, draftVersion.getFrozenNode().getPath());
-
-                                        // Checkout Published version for publishing
-                                        versionManager.restore(publishedVersion, true);
-                                        versionManager.checkout(nodePath);
-
-                                        draftReferences.add(resourceResolver.getResource(pageContent.getParent().getPath()));
-                                    }
-                                    catch (Exception e) {
-                                        logger.error("Unable to create a draft version for path: {} ", nodePath, e);
-                                    }
-                                }
-                            }
-                            else {
-                                publishedReferences.add(pageContent.getParent());
-                            }
-                        }
-                    }
-                }
-
-                // Publish page references
-                replication.replicate(draftReferences);
-                replication.replicate(publishedReferences);
-            } finally {
-                // Restore Draft versions
-                for (Resource pageResource : draftReferences) {
-                    String contentPath = pageResource.getChild(JCR_CONTENT).getPath();
-                    VersionHistory versionHistory = versionManager.getVersionHistory(contentPath);
-                    try {
-                        Version draftVersion = versionHistory.getVersionByLabel(draftLabel);
-                        versionManager.restore(draftVersion, true);
-                        versionManager.checkout(contentPath);
-                    }
-                    catch (Exception e) {
-                        logger.error("Unable to restore a draft version for path: {} ", contentPath, e);
-                    }
-                }
-            }
-
-            // Add all replicated paths
-            allReplicatedPaths.addAll(publishedReferences.stream().map(Resource::getPath).collect(Collectors.toList()));
-            allReplicatedPaths.addAll(draftReferences.stream().map(Resource::getPath).collect(Collectors.toList()));
-        }
-
-        List<Resource> replicateResponse = replication.replicate(toBeReplicated);
-
-        // Trigger the Post-publish Webhook
-        if (requests.stream().anyMatch(r -> r.callback)) {
-            String postPublishWebhook = postPublishWebhookMap.get(tenant);
-            callWebhook(postPublishWebhook, allReplicatedPaths.toArray(new String[0]), "post-publish", true);
-        }
-
-        return replicateResponse;
+        return replication.replicate(toBeReplicated);
     }
 
-    private Response queueSmartPublish(
+    private List<Resource> deactivate(
             final Replication replication,
             final Resource resource,
-            final ResourceResolver resourceResolver,
-            final String tenant,
-            final PublishRequest publishRequest
-    ) throws IOException, ReplicationException {
-        try {
-            // The batch outlives this request, so it runs with its own copy of the user's session
-            publishRequest.forBatch(tenant, replication, resourceResolver.clone(null));
-        } catch (final LoginException e) {
-            throw new ReplicationException("Unable to open a session for the background publish: " + e.getMessage(), e);
+            final CdnChanges cdnChanges
+    ) throws ReplicationException {
+        final List<Resource> deactivated = replication.deactivate(resource);
+        for (final Resource r : streamReplicableResources(deactivated).collect(Collectors.toList())) {
+            resourceManagement.deleteVersionLabel(r, PerConstants.PUBLISHED_LABEL);
+            if (cdnChanges != null) {
+                cdnChanges.unpublished(r);
+            }
         }
-        final SmartPublishCoordinator.Ticket ticket;
-        try {
-            ticket = coordinator.submit(Objects.toString(tenant, ""), resourceResolver.getUserID(), resource.getPath(),
-                    publishRequest, this::runSmartPublish);
-        } catch (final RejectedExecutionException e) {
-            publishRequest.close();
-            return new ErrorResponse()
-                    .setHttpErrorCode(SC_SERVICE_UNAVAILABLE)
-                    .setErrorMessage("The publishing service is not running");
-        }
-        return new JsonResponse()
-                .writeAttribute("sourcePath", resource.getPath())
-                .writeAttribute("jobId", ticket.getId())
-                .writeAttribute("state", ticket.getState().name().toLowerCase(Locale.ROOT))
-                .writeAttribute("batchSize", ticket.getBatchSize());
+
+        return deactivated;
     }
 
-    /** Runs combined Smart Publish requests with the session of the latest one. */
-    private void runSmartPublish(final List<Object> payloads) throws Exception {
-        final List<PublishRequest> requests = payloads.stream().map(PublishRequest.class::cast).collect(Collectors.toList());
-        final PublishRequest latest = requests.get(requests.size() - 1);
-        final long start = System.currentTimeMillis();
+    private boolean lock() {
         try {
-            final List<Resource> replicated = publish(latest.replication, latest.resolver, latest.tenant, requests);
-            logger.info("Smart Publish for tenant {} ({} request(s)) replicated {} resources in {} ms",
-                    latest.tenant, requests.size(), replicated.size(), System.currentTimeMillis() - start);
-        } finally {
-            requests.forEach(PublishRequest::close);
-        }
-    }
-
-    private boolean lockExclusive() {
-        try {
-            return coordinator.exclusiveLock().tryLock(EXCLUSIVE_LOCK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            return publishLock.tryLock(LOCK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
         }
     }
 
-    /** One publish request. A queued Smart Publish request also carries what its background batch needs. */
-    private static final class PublishRequest implements AutoCloseable {
-        final String path;
-        final boolean deep;
-        final boolean callback;
-        final boolean sweep;
-        final String[] resources;
-        String tenant;
-        Replication replication;
-        ResourceResolver resolver;
-
-        PublishRequest(String path, boolean deep, boolean callback, boolean sweep, String[] resources) {
-            this.path = path;
-            this.deep = deep;
-            this.callback = callback;
-            this.sweep = sweep;
-            this.resources = resources;
+    /** The enabled CDN publishing config of the tenant, or null: the tenant then isn't published to the CDN. */
+    private CdnPublisher getCdnPublisher(final String tenant) {
+        final List<CdnPublisher> publishers = cdnPublishers;
+        if (publishers == null || tenant == null) {
+            return null;
         }
 
-        void forBatch(String tenant, Replication replication, ResourceResolver resolver) {
-            this.tenant = tenant;
-            this.replication = replication;
-            this.resolver = resolver;
-        }
-
-        @Override
-        public void close() {
-            if (resolver != null && resolver.isLive()) {
-                resolver.close();
-            }
-        }
+        return publishers.stream()
+                .filter(CdnPublisher::isEnabled)
+                .filter(p -> tenant.equals(p.getTenant()))
+                .findFirst()
+                .orElse(null);
     }
 
-    @NotNull
-    private Response performDeactivation(
-            final Replication replication,
+    /** dryRunChanges, when not null, are reported as "cdnChanges" (dry run only, for testing). */
+    private static Response prepareCdnResponse(
             final Resource resource,
-            final boolean callback,
-            final String tenant
-    ) throws ReplicationException, IOException {
-        final var replicatedStuff = replication.deactivate(resource);
-        for (final Resource r : streamReplicableResources(replicatedStuff)
-                .collect(Collectors.toList())) {
-            resourceManagement.deleteVersionLabel(r, PerConstants.PUBLISHED_LABEL);
+            final List<Resource> replicatedStuff,
+            final boolean cdnOk,
+            final CdnChanges dryRunChanges
+    ) throws IOException {
+        final JsonResponse answer = new JsonResponse();
+        answer.writeAttribute("sourceName", resource.getName());
+        answer.writeAttribute("sourcePath", resource.getPath());
+        answer.writeAttribute("cdn", true);
+        if (!cdnOk) {
+            answer.writeAttribute("cdnWarning", CDN_WARNING);
+        }
+        if (dryRunChanges != null) {
+            answer.writeObject("cdnChanges");
+            writeStrings(answer, "purge", dryRunChanges.getPurge());
+            writeStrings(answer, "write", dryRunChanges.getWrite());
+            writeStrings(answer, "remove", dryRunChanges.getRemove());
+            answer.writeClose();
+        }
+        answer.writeArray(REPLICATES);
+        for (final Resource r : replicatedStuff) {
+            answer.writeObject();
+            answer.writeAttribute(NAME, r.getName());
+            answer.writeAttribute(PATH, r.getPath());
+            answer.writeClose();
         }
 
-        if (callback) {
-            String postPublishWebhook = postPublishWebhookMap.get(tenant);
-            callWebhook(postPublishWebhook, new String[]{resource.getPath()}, "post-publish", true);
-        }
+        answer.writeClose();
+        return answer;
+    }
 
-        return prepareResponse(resource, replicatedStuff);
+    private static void writeStrings(final JsonResponse answer, final String name, final List<String> values) throws IOException {
+        answer.writeArray(name);
+        for (final String value : values) {
+            answer.writeString(value);
+        }
+        answer.writeClose();
     }
 
     private boolean isAsset(Resource resource) {
@@ -496,95 +316,4 @@ public final class ReplicationServlet extends ReplicationServletBase {
         return false;
     }
 
-    /**
-     * Unified method for dispatching webhooks, capable of handling varying severity of errors.
-     * @param webhook The target URL
-     * @param paths The list of paths to send in the payload
-     * @param webhookType String descriptor ("pre-publish" or "post-publish")
-     * @param failOnError If true, exceptions and non-200 responses will throw ReplicationExceptions and halt the process
-     */
-    private void callWebhook(String webhook, String[] paths, String webhookType, boolean failOnError) throws ReplicationException {
-        if (!isEmpty(webhook) && paths.length > 0) {
-            logger.trace("Calling FS Replication {} Webhook: {}", webhookType, webhook);
-
-            try {
-                ObjectMapper objectMapper = new ObjectMapper();
-                ObjectNode payload = objectMapper.createObjectNode();
-
-                ArrayNode arrayNode = payload.putArray("paths");
-                for (String path : paths) {
-                    arrayNode.add(path);
-                }
-
-                String requestBody = objectMapper.writeValueAsString(payload);
-
-                // Webhook request
-                HttpRequest webhookRequest = HttpRequest.newBuilder()
-                        .uri(URI.create(webhook))
-                        .header("Content-Type", "application/json")
-                        .timeout(WEBHOOK_TIMEOUT)
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                        .build();
-
-                HttpClient httpClient = getHttpClient();
-                HttpResponse<String> httpResponse = httpClient.send(webhookRequest, HttpResponse.BodyHandlers.ofString());
-
-                // If the response is not HTTP 200 OK, throw an exception to be caught and logged below
-                if (httpResponse.statusCode() != 200) {
-                    throw new ReplicationException("HTTP " + httpResponse.statusCode() + " - " + httpResponse.body());
-                }
-
-                logger.trace("FS Replication {} Webhook Response: {}", webhookType, httpResponse.statusCode());
-            } catch (ReplicationException e) {
-                // Always log the error
-                logger.error("FS Replication {} Webhook failed with: {}", webhookType, e.getMessage());
-
-                // Halt the process only if we care about failures
-                if (failOnError) {
-                    throw e;
-                }
-            } catch (Exception e) {
-                // Always log general exceptions
-                logger.error("FS Replication {} Webhook failed with: {}", webhookType, e.getMessage(), e);
-
-                // Wrap and throw general exceptions if we care about failures
-                if (failOnError) {
-                    throw new ReplicationException("FS Replication " + webhookType + " Webhook failed: " + e.getMessage(), e);
-                }
-            }
-        }
-    }
-
-    @Activate
-    @SuppressWarnings("unused")
-    void activate(ReplicationServlet.Configuration configuration) { setup(configuration); }
-
-    @Modified
-    @SuppressWarnings("unused")
-    void modified(ReplicationServlet.Configuration configuration) { setup(configuration); }
-
-    private void setup(ReplicationServlet.Configuration configuration) {
-        prePublishWebhookMap = new HashMap<>();
-        String[] prePublishWebhooks = Optional.ofNullable(configuration.pre_publish_webhook_map()).orElse(new String[0]);
-        for (String webhook : prePublishWebhooks) {
-            String[] tokens = webhook.split("=", 2);
-            if (tokens.length == 2 && isNotEmpty(tokens[0]) && isNotEmpty(tokens[1])) {
-                prePublishWebhookMap.put(tokens[0], tokens[1]);
-            }
-        }
-
-        postPublishWebhookMap = new HashMap<>();
-        String[] postPublishWebhooks = Optional.ofNullable(configuration.post_publish_webhook_map()).orElse(new String[0]);
-        for (String webhook : postPublishWebhooks) {
-            String[] tokens = webhook.split("=", 2);
-            if (tokens.length == 2 && isNotEmpty(tokens[0]) && isNotEmpty(tokens[1])) {
-                postPublishWebhookMap.put(tokens[0], tokens[1]);
-            }
-        }
-    }
-
-    // For test mocking only
-    protected HttpClient getHttpClient() {
-        return HttpClient.newHttpClient();
-    }
 }

@@ -991,18 +991,6 @@ paths:
             type: array
             items:
               $ref: '#/definitions/ReplResource'
-        - name: draft
-          type: boolean
-          in: formData
-          description: Smart Publish (on unless set to false). Queues the request (combined with other requests of the site) and returns a jobId for /publishStatus.json
-          required: false
-          default: true
-        - name: callback
-          type: boolean
-          in: formData
-          description: flag indicating if webhook should be called after replication (on unless set to false)
-          required: false
-          default: true
       responses:
         200:
           description: returns the root node name / path and the list of the nodes referenced
@@ -1022,33 +1010,18 @@ paths:
                       type: string
                     path:
                       type: string
-              jobId:
+              cdn:
+                type: boolean
+                description: true when the tenant publishes to the CDN (Peregrine: CDN Publishing config)
+              cdnWarning:
                 type: string
-                description: Smart Publish only (with state and batchSize)
+                description: set when the CDN could not be told about the change; the site catches up on its own
         400:
           description: If the path did not resolve to a resource
           schema:
             $ref: "#/definitions/Error"
         503:
-          description: A Smart Publish batch is still running; try again later
-          schema:
-            $ref: "#/definitions/Error"
-  '/publishStatus.json':
-    get:
-      description: State of a queued Smart Publish request (queued, running, succeeded or failed)
-      parameters:
-        - name: id
-          type: string
-          in: query
-          description: jobId returned by /repl.json
-          required: true
-      responses:
-        200:
-          description: returns state, message, sourcePath, batchSize, batchId and paths (all paths of the batch, once finished)
-          schema:
-            type: object
-        404:
-          description: Unknown or expired job
+          description: Another publish is still running; try again later
           schema:
             $ref: "#/definitions/Error"
   '/generateAltText.json':

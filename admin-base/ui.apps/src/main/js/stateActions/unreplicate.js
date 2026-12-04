@@ -27,5 +27,5 @@ let log = LoggerFactory.logger('unreplicate').setLevelDebug()
 
 export default function(me, target) {
     log.fine(target)
-    return me.getApi().replicate(target, false, true, undefined, false)
+    return me.getApi().replicate(target, false, true)
 }

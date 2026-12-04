@@ -34,7 +34,7 @@ import static java.util.Objects.requireNonNullElse;
 /**
  * Replication that only records the replication status and writes nothing anywhere.
  *
- * Used when the site is served from the Published version labels (see PublishedContentServlet): publishing then
+ * Used when the site is served from the Published version labels (requests with x-per-version-label: Published): publishing then
  * consists of labelling the versions (done by the Replication Servlet) and marking the resources as activated,
  * which this service does. Resources are found the same way as the Local File System Replication finds them.
  */

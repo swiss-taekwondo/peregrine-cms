@@ -88,8 +88,7 @@
     <template slot="footer">
       <admin-components-confirmdialog
         v-on:confirm-dialog="confirmDialog"
-        submitText="Publish"
-        :submitOptions="this.advancedPublish" />
+        submitText="Publish" />
     </template>
   </admin-components-materializemodal>
 </template>
@@ -111,13 +110,6 @@ export default {
     };
   },
   computed: {
-    advancedPublish() {
-      return window?.localStorage?.PER_EXPERIMENTAL ? [
-        { text: 'Smart Publish', action: 'smart', desc: 'Default publishing behavior' },
-        { text: 'Quick Publish', action: 'quick', desc: 'Publish without updating references' },
-        { text: 'Preview Publish', action: 'preview', desc: 'Publish without going live' },
-      ] : [];
-    },
     pt() {
       var node = this.path;
       return $perAdminApp.findNodeFromPath(this.$root.$data.admin.nodes, node);
@@ -151,8 +143,7 @@ export default {
         return;
       }
 
-      // Check if it's one of our valid publish events
-      if (["smart", "preview", "quick", "confirm"].includes($event)) {
+      if ($event === "confirm") {
         const target = {
           path: this.path,
           references: []
@@ -180,20 +171,8 @@ export default {
           return;
         }
 
-        // Append specific flags based on user's choice
-        if ($event === "quick") {
-          target.draft = false;
-          target.callback = true;
-        } else if ($event === "preview") {
-          target.draft = false;
-          target.callback = false;
-        } else if ($event === "smart") {
-          target.draft = true;
-          target.callback = true;
-        }
-
         $perAdminApp.stateAction("publish", target, true);
-        $perAdminApp.toast("Publishing has been queued. You will be notified once it is completed.", "success");
+        $perAdminApp.toast("Publishing… You will be notified once it is completed.", "success");
       }
       this.close();
     },

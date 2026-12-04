@@ -483,9 +483,6 @@ function fetchRef(service, path, sameTenant = false) {
   return fetch(`/admin/${service}.json${path}?${new URLSearchParams({ sameTenant })}`)
 }
 
-// Smart Publish is queued on the server and combined with other publishes of the site: follow the job until it ends.
-// Requests published together share a batch; the user gets one notification per batch listing all of its paths.
-const notifiedPublishBatches = new Set()
 // After a publish, reload only the explorer folder the user is looking at now: reloading any other folder replaces the
 // explorer's node tree and breaks the explorer when the user navigated away while the publish was running
 function refreshCurrentExplorer() {
@@ -494,32 +491,6 @@ function refreshCurrentExplorer() {
   if (match && Object.values(tools).includes(match[1])) {
     $perAdminApp.getApi().populateNodesForBrowser(match[1])
   }
-}
-function pollPublishJob(path, sourcePath, jobId, startedAt = Date.now()) {
-  setTimeout(() => fetch(`/admin/publishStatus.json?id=${encodeURIComponent(jobId)}`)
-      .then(job => {
-        if (job.state === 'succeeded' || job.state === 'failed') {
-          if (notifiedPublishBatches.has(job.batchId)) return
-          notifiedPublishBatches.add(job.batchId)
-          const paths = job.paths && job.paths.length ? job.paths : [sourcePath]
-          const list = paths.length > 10 ? `${paths.slice(0, 10).join(', ')} and ${paths.length - 10} more` : paths.join(', ')
-          if (job.state === 'succeeded') {
-            refreshCurrentExplorer()
-            $perAdminApp.notifyUser('Success', paths.length > 1 ? `Published ${paths.length} items together: ${list}.` : `${list} was successfully published.`)
-            return
-          }
-          // Show the webhook's own error when the failure came from a webhook ("HTTP <status> - <body>")
-          const match = (job.message || '').match(/HTTP \d+ - (.*)/)
-          let detail = match ? match[1] : job.message
-          try { const parsed = JSON.parse(detail); detail = parsed.error || parsed.message || detail } catch (e) {}
-          $perAdminApp.notifyUser('Error', `Publishing ${list} failed: ${detail}`)
-        } else if (Date.now() - startedAt < 30 * 60 * 1000) {
-          pollPublishJob(path, sourcePath, jobId, startedAt)
-        } else {
-          $perAdminApp.notifyUser('Error', `Publishing ${sourcePath} is still ${job.state} after 30 minutes.`)
-        }
-      })
-      .catch(() => $perAdminApp.notifyUser('Error', `Lost track of publishing ${sourcePath}. Check its publish status.`)), 2000)
 }
 
 class PerAdminImpl {
@@ -1847,105 +1818,55 @@ class PerAdminImpl {
     return updateWithForm('/admin/moveNodeTo.json' + path, formData)
   }
 
-  replicate(path, deep = false, deactivate = false, resources = [], draft = true, callback = true) {
-    const timeNow = Date.now() - 1000
-    let noticeFunction = undefined
-    let count = 0
-    console.log(`time now = ${timeNow}`)
-    return new Promise((resolve, reject) => {
-      let formData = new FormData()
-      formData.append('deep', deep)
-      formData.append('deactivate', deactivate)
-      formData.append('draft', draft)
-      formData.append('callback', callback)
-      resources.forEach((ref) => formData.append('resources', ref))
-      updateWithForm('/admin/repl.json' + path, formData)
-          .then(respData => {
-            if (respData && respData.jobId) {
-              pollPublishJob(path, respData.sourcePath, respData.jobId)
-              return
+  replicate(path, deep = false, deactivate = false, resources = []) {
+    const action = deactivate ? 'unpublished' : 'published'
+    let formData = new FormData()
+    formData.append('deep', deep)
+    formData.append('deactivate', deactivate)
+    resources.forEach((ref) => formData.append('resources', ref))
+    // The server answers once publishing is done (and the CDN has been told, when the tenant publishes to the CDN)
+    return updateWithForm('/admin/repl.json' + path, formData)
+        .then(respData => {
+          refreshCurrentExplorer()
+          const done = `${respData.sourcePath || path} was successfully ${action}.`
+          if (respData.cdnWarning) {
+            $perAdminApp.notifyUser('Warning', `${done} ${respData.cdnWarning}.`)
+          } else {
+            $perAdminApp.notifyUser('Success', done)
+          }
+          return respData
+        })
+        .catch(error => {
+          let errorMessage = `Errors were encountered when ${deactivate ? 'un' : ''}publishing ${path}. Please check with your admin.`;
+
+          if (error.response && error.response.data) {
+            const data = error.response.data;
+
+            // Try to extract the specific webhook error from the Java stack trace
+            if (data.exception && Array.isArray(data.exception) && data.exception.length > 0) {
+              const firstLine = data.exception[0];
+              // Match "HTTP <status> - <json payload>"
+              const match = firstLine.match(/HTTP \d+ - (.*)/);
+
+              if (match && match[1]) {
+                try {
+                  const parsedDetail = JSON.parse(match[1]);
+                  // Use the specific 'error' or 'message' from the webhook response
+                  errorMessage = parsedDetail.error || parsedDetail.message || errorMessage;
+                } catch (e) {
+                  // If it's not valid JSON, just show the raw string
+                  errorMessage = match[1];
+                }
+              }
+            } else if (data.message && data.message !== "Replication Failed") {
+              // Fallback to the generic message if it's not the useless default one
+              errorMessage = data.message;
             }
-            count = 0
-            noticeFunction = setInterval(function () {
-              if (!document.hasFocus()) {
-                return;
-              }
+          }
 
-              function stopPolling(data) {
-                const lastAction = data['per:ReplicationLastAction']
-                const activated = data['activated']
-                const ref = data['per:ReplicationRef']
-                const replicated = data['per:Replicated']
-                if (lastAction === 'deactivated' && activated === false
-                    && !ref) {
-                  return true
-                }
-
-                if (lastAction === 'activated' && activated === true
-                    && replicated && timeNow < Date.parse(replicated)
-                    && ref !== 'distribution pending') {
-                  return true
-                }
-
-                return false
-              }
-
-              // Use lastResource if any to check replication status
-              const lastResource = resources[resources.length - 1];
-              return fetch(
-                  `/admin/listReplicationStatus.json${respData.sourcePath}${lastResource ? `?lastResource=${lastResource}` : ''}`)
-                  .then(data => {
-                    if (count++ >= 25) {
-                      clearInterval(noticeFunction)
-                      $perAdminApp.notifyUser('Error',
-                          `Action timed out when ${deactivate ? 'un'
-                              : ''}publishing ${data.sourcePath}.`)
-                      reject()
-                    } else if (stopPolling(data)) {
-                      clearInterval(noticeFunction)
-                      refreshCurrentExplorer()
-                      $perAdminApp.notifyUser('Success',
-                          `${respData.sourcePath} was successfully ${deactivate
-                              ? 'un' : ''}published.`)
-                    }
-                  })
-            }, 1000)
-          })
-          .then(() => resolve())
-          .catch(error => {
-            clearInterval(noticeFunction)
-
-            let errorMessage = `Errors were encountered when ${deactivate ? 'un' : ''}publishing ${path}. Please check with your admin.`;
-
-            if (error.response && error.response.data) {
-              const data = error.response.data;
-
-              // Try to extract the specific webhook error from the Java stack trace
-              if (data.exception && Array.isArray(data.exception) && data.exception.length > 0) {
-                const firstLine = data.exception[0];
-                // Match "HTTP <status> - <json payload>"
-                const match = firstLine.match(/HTTP \d+ - (.*)/);
-
-                if (match && match[1]) {
-                  try {
-                    const parsedDetail = JSON.parse(match[1]);
-                    // Use the specific 'error' or 'message' from the webhook response
-                    errorMessage = parsedDetail.error || parsedDetail.message || errorMessage;
-                  } catch (e) {
-                    // If it's not valid JSON, just show the raw string
-                    errorMessage = match[1];
-                  }
-                }
-              } else if (data.message && data.message !== "Replication Failed") {
-                // Fallback to the generic message if it's not the useless default one
-                errorMessage = data.message;
-              }
-            }
-
-            $perAdminApp.notifyUser('Error', errorMessage);
-            reject(errorMessage);
-          })
-    })
+          $perAdminApp.notifyUser('Error', errorMessage);
+          throw errorMessage;
+        })
   }
 
   getPalettes(templateName) {

@@ -279,8 +279,8 @@ class PerApi {
         return impl.moveNodeTo(path, component, drop)
     }
 
-    replicate(path, deep, deactivate, references, draft, callback) {
-        return impl.replicate(path, deep, deactivate, references, draft, callback)
+    replicate(path, deep, deactivate, references) {
+        return impl.replicate(path, deep, deactivate, references)
     }
 
     getPalettes(templateName) {
