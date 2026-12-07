@@ -1384,7 +1384,7 @@ class PerAdminImpl {
         })
         .catch(error => {
           logger.error(`Failed to upload: ${error}`)
-          return {errors: {msg: 'Unable to upload', error}}
+          return {error: {msg: 'Unable to upload', error}}
         })
   }
 
