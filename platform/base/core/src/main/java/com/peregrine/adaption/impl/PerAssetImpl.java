@@ -378,7 +378,30 @@ public class PerAssetImpl
 
     private String normalizeSVGAlphanumeric(final String string) {
         var result = lowerCase(string);
-        result = substringBeforeLast(result, "pt");
+        // Strip common SVG length units (order matters: longer suffixes first to avoid partial matches)
+        if (result.endsWith("rem")) {
+            result = substringBeforeLast(result, "rem");
+        } else if (result.endsWith("pt")) {
+            result = substringBeforeLast(result, "pt");
+        } else if (result.endsWith("px")) {
+            result = substringBeforeLast(result, "px");
+        } else if (result.endsWith("em")) {
+            result = substringBeforeLast(result, "em");
+        } else if (result.endsWith("vw")) {
+            result = substringBeforeLast(result, "vw");
+        } else if (result.endsWith("vh")) {
+            result = substringBeforeLast(result, "vh");
+        } else if (result.endsWith("pc")) {
+            result = substringBeforeLast(result, "pc");
+        } else if (result.endsWith("mm")) {
+            result = substringBeforeLast(result, "mm");
+        } else if (result.endsWith("cm")) {
+            result = substringBeforeLast(result, "cm");
+        } else if (result.endsWith("in")) {
+            result = substringBeforeLast(result, "in");
+        } else if (result.endsWith("%")) {
+            result = substringBeforeLast(result, "%");
+        }
         return substringBeforeLast(result, ".");
     }
 

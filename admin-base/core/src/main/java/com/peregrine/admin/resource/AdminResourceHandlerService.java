@@ -87,6 +87,7 @@ import com.peregrine.commons.util.PerUtil;
 import com.peregrine.replication.ReplicationUtil;
 import com.peregrine.rendition.BaseResourceHandler;
 import com.peregrine.replication.ImageMetadataSelector;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringBufferInputStream;
@@ -926,6 +927,13 @@ public class AdminResourceHandlerService
     @Override
     public Resource createAssetFromStream(Resource parent, String assetName, String contentMimeType, InputStream inputStream) throws ManagementException {
         try {
+            // Sanitize SVG content to remove script tags and event handlers
+            if (isSvgContent(contentMimeType, assetName)) {
+                String svgContent = IOUtils.toString(inputStream, StandardCharsets.UTF_8);
+                svgContent = sanitizeSvgContent(svgContent);
+                inputStream = new ByteArrayInputStream(svgContent.getBytes(StandardCharsets.UTF_8));
+            }
+
             final ResourceResolver resourceResolver = parent.getResourceResolver();
             Resource answer = createDataNodeFromStream(parent, assetName, ASSET_PRIMARY_TYPE, ASSET_CONTENT_TYPE, contentMimeType, inputStream, "Asset");
             baseResourceHandler.updateModification(resourceResolver, answer.adaptTo(Node.class));
@@ -2493,5 +2501,31 @@ public class AdminResourceHandlerService
         } catch (JsonProcessingException e) {
             return object == null ? "null" : object.toString();
         }
+    }
+
+    private boolean isSvgContent(String contentMimeType, String assetName) {
+        if (contentMimeType != null && contentMimeType.equalsIgnoreCase("image/svg+xml")) {
+            return true;
+        }
+        if (assetName != null && assetName.toLowerCase().endsWith(".svg")) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Sanitizes SVG content by removing &lt;script&gt; tags and event handler attributes
+     * (on* = "...") that could execute JavaScript when the SVG is rendered.
+     */
+    private String sanitizeSvgContent(String svgContent) {
+        String sanitized = svgContent;
+        // Remove <script>...</script> tags (case-insensitive, may span multiple lines)
+        sanitized = sanitized.replaceAll("(?i)<script[^>]*>.*?</script>", "");
+        // Remove standalone <script>...</script> tags that may not be closed properly
+        sanitized = sanitized.replaceAll("(?i)<script[^>]*>[\\s\\S]*?<\\/script>", "");
+        // Remove event handler attributes (onclick, onerror, onload, onmouseover, etc.)
+        sanitized = sanitized.replaceAll("\\s+on[a-zA-Z]+\\s*=\\s*\"[^\"]*\"", "");
+        sanitized = sanitized.replaceAll("\\s+on[a-zA-Z]+\\s*=\\s*'[^']*'", "");
+        return sanitized;
     }
 }
