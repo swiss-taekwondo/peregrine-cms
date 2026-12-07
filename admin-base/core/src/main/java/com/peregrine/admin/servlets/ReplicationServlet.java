@@ -74,7 +74,7 @@ import static org.osgi.framework.Constants.SERVICE_VENDOR;
  * It is invoked like this:
  *      curl -X POST "http://localhost:8080/perapi/admin/repl.json/content/themeclean" -H  "accept: application/json" -H  "content-type: application/x-www-form-urlencoded" -d "name=defaultRepl&quot;deep=false"
  *
- * Every publish runs synchronously, one at a time, and answers once it is done (no webhooks). Publishing labels each replicated
+ * Every publish runs synchronously, one at a time, and answers once it is done. Publishing labels each replicated
  * resource's current content as Published. When the tenant has an enabled CDN publishing config ({@link CdnPublisher})
  * the CDN is then told what changed; the response carries "cdn": true and, when that call failed, "cdnWarning".
  */

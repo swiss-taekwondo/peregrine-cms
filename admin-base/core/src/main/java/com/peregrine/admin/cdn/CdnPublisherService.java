@@ -56,14 +56,16 @@ import static org.apache.commons.lang3.StringUtils.trimToEmpty;
  * nodes), it sends one notification that purges pages and writes the shared pages, so every page is re-rendered with
  * the new theme: the shared pages at once, the others on their next visit.
  */
-@Component(service = CdnPublisher.class, configurationPolicy = ConfigurationPolicy.REQUIRE)
+// immediate: the theme watcher must run from the moment the config exists, not only after the first publish uses
+// the service
+@Component(service = CdnPublisher.class, configurationPolicy = ConfigurationPolicy.REQUIRE, immediate = true)
 @Designate(ocd = CdnPublisherService.Configuration.class, factory = true)
 public class CdnPublisherService implements CdnPublisher {
 
     @ObjectClassDefinition(
             name = "Peregrine: CDN Publishing",
-            description = "Per tenant: publishing marks content Published and tells the CDN what changed, synchronously"
-                    + " (no Smart Publish, no sweep, no post-publish webhook)."
+            description = "Per tenant: after each publish or unpublish, and after a theme deploy, tells the CDN what"
+                    + " changed. An empty publish endpoint only logs the notifications (dry run)."
     )
     @interface Configuration {
         @AttributeDefinition(name = "Tenant", description = "Tenant name, e.g. stkd")
@@ -168,6 +170,10 @@ public class CdnPublisherService implements CdnPublisher {
             properties.put(ResourceChangeListener.PATHS, themePaths.toArray(new String[0]));
             properties.put(ResourceChangeListener.CHANGES, new String[]{"ADDED", "CHANGED", "REMOVED"});
             themeListener = bundleContext.registerService(ResourceChangeListener.class, this::themeChanged, properties);
+            logger.info("CDN publishing for {}: endpoint {}, watching theme paths {}", tenant,
+                    publishEndpoint.isEmpty() ? "(none: dry run)" : publishEndpoint, themePaths);
+        } else {
+            logger.info("CDN publishing for '{}' is disabled", tenant);
         }
     }
 
