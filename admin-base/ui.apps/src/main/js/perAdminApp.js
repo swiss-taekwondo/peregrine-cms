@@ -710,8 +710,8 @@ function stateActionImpl(name, target, skipWait) {
             if (!skipWait) exitWaitState();
             if (
               result &&
-              (typeof result === 'string' && result.startsWith('Uncaught (in promise')) ||
-              result.error
+              ((typeof result === 'string' && result.startsWith('Uncaught (in promise')) ||
+                result.error)
             ) {
               let message = ''
               if (result.error && result.error.msg) message = result.error.msg;
