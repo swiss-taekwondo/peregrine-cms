@@ -247,6 +247,7 @@ public class CdnPublisherService implements CdnPublisher {
             return true;
         }
 
+        final long started = System.currentTimeMillis();
         final List<String[]> paths = new ArrayList<>();
         changes.getWrite().forEach(path -> paths.add(new String[]{"write", path}));
         changes.getRemove().forEach(path -> paths.add(new String[]{"remove", path}));
@@ -258,6 +259,8 @@ public class CdnPublisherService implements CdnPublisher {
             ok &= send(chunk, last ? changes.getPurge() : Collections.emptyList());
         }
 
+        logger.info("CDN publish for {}: {} write, {} remove in {} call(s), {} in {} ms", tenant, changes.getWrite().size(),
+                changes.getRemove().size(), calls, ok ? "done" : "FAILED", System.currentTimeMillis() - started);
         return ok;
     }
 
@@ -332,7 +335,7 @@ public class CdnPublisherService implements CdnPublisher {
             }
         }
 
-        logger.error("CDN publish for {} failed after {} attempts; the site catches up on its own (stale copies refresh)",
+        logger.error("CDN publish for {} failed after {} attempts: the site keeps its old copies until the next publish",
                 tenant, ATTEMPTS);
         return false;
     }

@@ -91,7 +91,8 @@ import static org.osgi.framework.Constants.SERVICE_VENDOR;
 public final class ReplicationServlet extends ReplicationServletBase {
     public static final String DEACTIVATE = "deactivate";
     public static final String RESOURCES = "resources";
-    public static final String CDN_WARNING = "Changes may take a minute to appear";
+    // The site wasn't updated (stkd-author failed or couldn't be reached): the old copies stay until the next publish
+    public static final String CDN_WARNING = "The website was not updated. Publish it again in a few minutes, or ask an admin if this keeps happening";
 
     private static final long LOCK_TIMEOUT_SECONDS = 120;
 
@@ -195,7 +196,9 @@ public final class ReplicationServlet extends ReplicationServletBase {
             if (isAsset(r)) {
                 try {
                     logger.info("Triggering AI metadata generation for asset: {}", r.getPath());
+                    final long started = System.currentTimeMillis();
                     geminiGeneration.generateAndApplyAltTextAndTranslations(r.adaptTo(Node.class), resourceResolver);
+                    logger.info("AI metadata generation for {} took {} ms", r.getPath(), System.currentTimeMillis() - started);
                 } catch (Exception e) {
                     logger.error("Failed to generate AI alt text/translations for asset: {}", r.getPath(), e);
                 }

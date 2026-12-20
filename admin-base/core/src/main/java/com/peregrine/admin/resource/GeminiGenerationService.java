@@ -33,6 +33,8 @@ public class GeminiGenerationService implements GeminiGeneration {
 
     private final Logger logger = LoggerFactory.getLogger(getClass());
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    // Publishing waits for this step (and holds the publish lock): a slow answer must not block every publish
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(60);
     private final ObjectMapper mapper = new ObjectMapper();
 
     private boolean enabled;
@@ -149,6 +151,13 @@ public class GeminiGenerationService implements GeminiGeneration {
             }
         }
 
+        // Only images get alt text (not PDFs such as certificate templates, videos or documents)
+        String mimeType = contentNode.hasProperty(JCR_MIME_TYPE) ? contentNode.getProperty(JCR_MIME_TYPE).getString() : "";
+        if (!mimeType.startsWith("image/")) {
+            logger.info("Asset {} is not an image ({}). Skipping alt text generation.", assetNode.getPath(), mimeType);
+            return;
+        }
+
         logger.info("Reading image bytes and preparing local subsampling for asset: {}", assetNode.getPath());
         Property dataProp = contentNode.getProperty(JCR_DATA);
         Binary binary = dataProp.getBinary();
@@ -159,7 +168,6 @@ public class GeminiGenerationService implements GeminiGeneration {
             binary.dispose();
         }
 
-        String mimeType = contentNode.getProperty(JCR_MIME_TYPE).getString();
         String folderName = assetNode.getParent().getName();
 
         ImageUtils.AnalyzedImage analyzedImage = ImageUtils.prepareUploadedImage(bytes, mimeType);
@@ -211,6 +219,7 @@ public class GeminiGenerationService implements GeminiGeneration {
                 .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel + ":generateContent"))
                 .header("x-goog-api-key", geminiApiKey)
                 .header("Content-Type", "application/json")
+                .timeout(REQUEST_TIMEOUT)
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
                 .build();
 
@@ -239,6 +248,7 @@ public class GeminiGenerationService implements GeminiGeneration {
                 .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel + ":generateContent"))
                 .header("x-goog-api-key", geminiApiKey)
                 .header("Content-Type", "application/json")
+                .timeout(REQUEST_TIMEOUT)
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
                 .build();
 

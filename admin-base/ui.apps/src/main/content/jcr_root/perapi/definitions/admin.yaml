@@ -1015,7 +1015,7 @@ paths:
                 description: true when the tenant publishes to the CDN (Peregrine: CDN Publishing config)
               cdnWarning:
                 type: string
-                description: set when the CDN could not be told about the change; the site catches up on its own
+                description: set when the CDN could not be told about the change; the site keeps its old copies until the next publish
         400:
           description: If the path did not resolve to a resource
           schema:

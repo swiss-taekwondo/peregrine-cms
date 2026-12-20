@@ -1828,11 +1828,12 @@ class PerAdminImpl {
     return updateWithForm('/admin/repl.json' + path, formData)
         .then(respData => {
           refreshCurrentExplorer()
-          const done = `${respData.sourcePath || path} was successfully ${action}.`
+          const source = respData.sourcePath || path
           if (respData.cdnWarning) {
-            $perAdminApp.notifyUser('Warning', `${done} ${respData.cdnWarning}.`)
+            // Published in Peregrine, but the website still shows the previous version
+            $perAdminApp.notifyUser('Warning', `${source} was ${action} in Peregrine. ${respData.cdnWarning}.`)
           } else {
-            $perAdminApp.notifyUser('Success', done)
+            $perAdminApp.notifyUser('Success', `${source} was successfully ${action}.`)
           }
           return respData
         })
