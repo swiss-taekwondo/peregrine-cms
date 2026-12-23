@@ -1,7 +1,5 @@
 package com.peregrine.admin.cdn;
 
-import java.util.List;
-
 /**
  * Tells the CDN (the stkd-author Worker's publish endpoint) what a publish or unpublish changed, so it can copy the
  * Published versions to its storage and purge its caches before the publish reports success.
@@ -17,15 +15,6 @@ public interface CdnPublisher {
 
     /** No publish endpoint: notifications are only logged (and reported in the publish response). */
     boolean isDryRun();
-
-    /** Content paths of the pages (without extension) written whenever a template or any object is published. */
-    List<String> getSharedPaths();
-
-    /**
-     * Content paths of asset folders or files that pages read while rendering (assets embedded into every page): publishing
-     * one of them changes every page, like a template.
-     */
-    List<String> getPageAssetPaths();
 
     /**
      * Sends the changes, in calls of at most 500 paths, with retries.

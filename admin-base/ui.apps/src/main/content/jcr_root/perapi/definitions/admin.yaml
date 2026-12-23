@@ -1012,7 +1012,7 @@ paths:
                       type: string
               cdn:
                 type: boolean
-                description: true when the tenant publishes to the CDN (Peregrine: CDN Publishing config)
+                description: "true when the tenant publishes to the CDN (Peregrine: CDN Publishing config)"
               cdnWarning:
                 type: string
                 description: set when the CDN could not be told about the change; the site keeps its old copies until the next publish
@@ -1124,6 +1124,16 @@ paths:
                       type: string
                     propertyPath:
                       description: Path of the Resource with the property containing the reference
+                      type: string
+              shownOn:
+                description: "What the CDN publish rewrites with the source (an object, or an asset whose alt text, width or height changed): the objects, pages and templates with a property that is its path or one of its folders, and the pages using those objects"
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    path:
                       type: string
         400:
           description: If the path did not resolve to a resource

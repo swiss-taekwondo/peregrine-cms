@@ -44,7 +44,11 @@ import com.peregrine.admin.resource.AdminResourceHandler;
 import com.peregrine.commons.servlets.AbstractBaseServlet;
 import com.peregrine.reference.ReferenceLister;
 import java.io.IOException;
+import com.peregrine.commons.util.PerUtil;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.jcr.RepositoryException;
 import javax.servlet.Servlet;
 import org.apache.sling.api.resource.Resource;
@@ -109,7 +113,10 @@ public class ReferenceListerServlet extends AbstractBaseServlet {
         } catch (RepositoryException e) {
             logger.error("Failed to check resource is folder for {}", source.getPath(), e);
         }
-        final List<Resource> references = referenceLister.getReferenceList(true, source, true, getChecker(request));
+        final List<Resource> references = withFolderContents(
+                referenceLister.getReferenceList(true, source, true, getChecker(request)),
+                getChecker(request)
+        );
         answer.writeArray(REFERENCES);
         for (final Resource reference : references) {
             answer.writeObject();
@@ -122,4 +129,28 @@ public class ReferenceListerServlet extends AbstractBaseServlet {
         return answer;
     }
 
+    /**
+     * A referenced folder of assets or objects (a news item's gallery, a page's list of clubs) shows what it holds:
+     * its assets and objects are listed after it, to be published with the source. Not those of sub-folders.
+     */
+    private static final List<String> FOLDER_TYPES = List.of("sling:Folder", "sling:OrderedFolder", "nt:folder");
+
+    private List<Resource> withFolderContents(final List<Resource> references, final PerUtil.ResourceChecker checker) {
+        final Map<String, Resource> result = new LinkedHashMap<>();
+        for (final Resource reference : references) {
+            result.putIfAbsent(reference.getPath(), reference);
+            if (!FOLDER_TYPES.contains(reference.getValueMap().get(JCR_PRIMARY_TYPE, String.class))) {
+                continue;
+            }
+
+            for (final Resource child : reference.getChildren()) {
+                final String type = child.getValueMap().get(JCR_PRIMARY_TYPE, String.class);
+                if ((ASSET_PRIMARY_TYPE.equals(type) || OBJECT_PRIMARY_TYPE.equals(type)) && checker.doAdd(child)) {
+                    result.putIfAbsent(child.getPath(), child);
+                }
+            }
+        }
+
+        return new ArrayList<>(result.values());
+    }
 }

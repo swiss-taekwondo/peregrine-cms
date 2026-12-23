@@ -70,6 +70,17 @@
         <td class="printaction">{{ printAction(refed) }}</td>
       </tr>
       </tbody>
+      <tbody v-if="shownOn && shownOn.length > 0">
+      <tr>
+        <th>Shown on</th>
+      </tr>
+      <!-- What uses this object or asset (names it or one of its folders): the site updates it with it, without publishing its own edits -->
+      <tr v-for="page in shownOn" v-bind:key="page.path">
+        <td>{{ page.path }}</td>
+        <td></td>
+        <td class="printaction">Updated on the site</td>
+      </tr>
+      </tbody>
       <tbody v-if="children && children.length > 0">
       <tr>
         <th>Publish items</th>
@@ -106,6 +117,7 @@ export default {
   data() {
     return {
       "referencedBy": [],
+      "shownOn": [],
       "children": []
     };
   },
@@ -212,6 +224,7 @@ export default {
     $perAdminApp.getApi().populateReferencedBy(this.path, true)
       .then(function() {
         me.referencedBy = me.trimReferences($perAdminApp.getView().state.referencedBy.referencedBy);
+        me.shownOn = $perAdminApp.getView().state.referencedBy.shownOn || [];
         if (me.referencedBy) {
           me.referencedBy.forEach((ref) => {
             // Don't publish referencedBy items by default
