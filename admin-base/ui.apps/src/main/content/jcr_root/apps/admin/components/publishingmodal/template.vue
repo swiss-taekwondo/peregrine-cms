@@ -172,7 +172,7 @@ export default {
         }
 
         $perAdminApp.stateAction("publish", target, true);
-        $perAdminApp.toast("Publishing… You will be notified once it is completed.", "success");
+        $perAdminApp.toast("Publishing... You will be notified once it is completed.", "success");
       }
       this.close();
     },
