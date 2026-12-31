@@ -1,14 +1,14 @@
-swagger: '2.0'
+swagger: "2.0"
 info:
   contact:
     email: apiinfo@peregrine-cms.com
     name: Api Information Team
-    url: 'https://api.peregrine-cms.com'
-  description: 'peregrine cms api'
+    url: "https://api.peregrine-cms.com"
+  description: "peregrine cms api"
   license:
     name: Apache-2.0
   title: peregrine-cms-admin
-  version: '1.0'
+  version: "1.0"
 schemes:
   - http
 basePath: /perapi/admin
@@ -60,7 +60,7 @@ paths:
               model:
                 type: string
                 description: Content of the found dialog.json node
-  '/content.json{path}':
+  "/content.json{path}":
     get:
       description: Returns the content for the given path
       parameters:
@@ -76,7 +76,7 @@ paths:
             type: object
             additionalProperties:
               type: object
-  '/copy.json{path}':
+  "/copy.json{path}":
     post:
       description: Copy a given node to a new place
       parameters:
@@ -119,7 +119,7 @@ paths:
           description: If one of the paths did not resolve, the provided new name already exists under the new parent location, or the copy operation failed
           schema:
             $ref: "#/definitions/Error"
-  '/copyPage.json{path}':
+  "/copyPage.json{path}":
     post:
       description: Copy a page to a target location
       parameters:
@@ -162,7 +162,7 @@ paths:
           description: If one of the paths did not resolve, the provided new name already exists under the new parent location, or the copy operation failed
           schema:
             $ref: "#/definitions/Error"
-  '/createFolder.json{path}':
+  "/createFolder.json{path}":
     post:
       description: Create a new folder in the system
       parameters:
@@ -198,7 +198,7 @@ paths:
           description: If the path did not resolve to a resource, the name is null or the folder already exists
           schema:
             $ref: "#/definitions/Error"
-  '/createObject.json{path}':
+  "/createObject.json{path}":
     post:
       description: Create a new object in the system
       parameters:
@@ -241,7 +241,7 @@ paths:
           description: If the path did not resolve to a resource, the name is null or the object already exists
           schema:
             $ref: "#/definitions/Error"
-  '/createPage.json{path}':
+  "/createPage.json{path}":
     post:
       description: Create a new page in the system
       parameters:
@@ -285,7 +285,7 @@ paths:
           description: If the path or template path did not resolve to a resource, the name is null or the page already exists
           schema:
             $ref: "#/definitions/Error"
-  '/createTenant.json':
+  "/createTenant.json":
     post:
       description: Create a new Tenant by copying from an existing Tenant
       parameters:
@@ -339,7 +339,7 @@ paths:
           description: If the path did not resolve to a resource
           schema:
             $ref: "#/definitions/Error"
-  '/createTemplate.json{path}':
+  "/createTemplate.json{path}":
     post:
       description: Create a new template in the system
       parameters:
@@ -378,7 +378,7 @@ paths:
           description: If the path did not resolve to a resource, the name is null or the template already exists
           schema:
             $ref: "#/definitions/Error"
-  '/listRecyclables.json{path}':
+  "/listRecyclables.json{path}":
     get:
       description: List all deleted items for a given site which may be restored
       parameters:
@@ -426,7 +426,7 @@ paths:
           description: Forbidden. User does not have sufficient access to get list of site recyclables
           schema:
             $ref: "#/definitions/Error"
-  '/restoreRecyclable.json{path}':
+  "/restoreRecyclable.json{path}":
     post:
       description: Restore a previously deleted page, asset or asset folder
       parameters:
@@ -452,7 +452,7 @@ paths:
           description: Conflict. Restore failed because of a conflict. Either an item already exists at the path, or the parents above the item do not exist
           schema:
             $ref: "#/definitions/Error"
-  '/listVersions.json{path}':
+  "/listVersions.json{path}":
     get:
       description: get list of a resources versions
       parameters:
@@ -498,7 +498,7 @@ paths:
           description: Versions could not be listed for the resource
           schema:
             $ref: "#/definitions/Error"
-  '/manageVersions.json{path}':
+  "/manageVersions.json{path}":
     post:
       parameters:
         - name: path
@@ -526,7 +526,7 @@ paths:
           description: Managing versions failed
           schema:
             $ref: "#/definitions/Error"
-  '/deleteNode.json{path}':
+  "/deleteNode.json{path}":
     post:
       description: Delete a node
       parameters:
@@ -557,7 +557,7 @@ paths:
           description: If the path did not resolve to a resource or if the node could not be deleted
           schema:
             $ref: "#/definitions/Error"
-  '/deletePage.json{path}':
+  "/deletePage.json{path}":
     post:
       description: Delete a page
       parameters:
@@ -588,7 +588,7 @@ paths:
           description: If the path did not resolve to a resource, if the reosurce is not a page or if the page could not be deleted
           schema:
             $ref: "#/definitions/Error"
-  '/deleteTenant.json':
+  "/deleteTenant.json":
     post:
       description: Delete a Tenant
       parameters:
@@ -616,7 +616,7 @@ paths:
           description: If the path did not resolve to a resource
           schema:
             $ref: "#/definitions/Error"
-  '/getObject.json{path}':
+  "/getObject.json{path}":
     get:
       description: Return the content for the given object
       parameters:
@@ -632,7 +632,7 @@ paths:
             type: object
             additionalProperties:
               type: object
-  '/updateTenant.json':
+  "/updateTenant.json":
     post:
       description: Update a tenant's components and frontend libs from its source tenant
       parameters:
@@ -660,7 +660,7 @@ paths:
           description: If the name was not a valid tenant name
           schema:
             $ref: "#/definitions/Error"
-  '/translateNode.json{path}':
+  "/translateNode.json{path}":
     post:
       description: Translates a Node by producing an experiences translation node with the provided language identifier
       parameters:
@@ -710,7 +710,7 @@ paths:
           description: If the path did not resolve to a Node or if the translation failed
           schema:
             $ref: "#/definitions/Error"
-  '/listTranslations.json{path}':
+  "/listTranslations.json{path}":
     post:
       description: List translations experiences given a translation model
       parameters:
@@ -733,7 +733,7 @@ paths:
           description: If the path did not resolve
           schema:
             $ref: "#/definitions/Error"
-  '/insertNodeAt.json{path}':
+  "/insertNodeAt.json{path}":
     post:
       description: Insert node at a path based on a component or content properties
       parameters:
@@ -773,7 +773,7 @@ paths:
           description: If the path did not resolve to a resource or if the move / reorder failed
           schema:
             $ref: "#/definitions/Error"
-  '/list.json/{type}':
+  "/list.json/{type}":
     get:
       description: List the available tools
       parameters:
@@ -793,7 +793,7 @@ paths:
           description: If the type was unrecognized or the Json serialization failed
           schema:
             $ref: "#/definitions/Error"
-  '/listTenants.json':
+  "/listTenants.json":
     get:
       description: List all the tenants (top level tenants) on this peregrine instance
       responses:
@@ -813,7 +813,7 @@ paths:
                       type: string
                     roots:
                       type: object
-  '/moveNodeTo.json{path}':
+  "/moveNodeTo.json{path}":
     post:
       description: Move the given node to different location
       parameters:
@@ -835,7 +835,7 @@ paths:
           in: formData
           description: same as drop parameter and can be used instead of drop
       responses:
-        '200':
+        "200":
           description: returns the new node structure at the drop location
           schema:
             type: object
@@ -845,7 +845,7 @@ paths:
           description: If the path or component did not resolve to a resource or if the move / reorder failed
           schema:
             $ref: "#/definitions/Error"
-  '/move.json{path}':
+  "/move.json{path}":
     post:
       description: Move the given node to a new place
       parameters:
@@ -873,7 +873,7 @@ paths:
           description: If the path and to did not resolve to a resource or if the type was wrong
           schema:
             $ref: "#/definitions/Error"
-  '/rename.json{path}':
+  "/rename.json{path}":
     post:
       description: Renames a Resource and tries to keep the order intact
       parameters:
@@ -901,7 +901,7 @@ paths:
           description: If the path did not resolve to a resource, the to name was not provided or contained a slash
           schema:
             $ref: "#/definitions/Error"
-  '/nodes.json{path}':
+  "/nodes.json{path}":
     get:
       parameters:
         - name: path
@@ -909,40 +909,40 @@ paths:
           in: path
           required: true
       responses:
-        '200':
+        "200":
           description: returns the node tree
           schema:
             type: object
             additionalProperties:
               type: object
-  '/templates.json':
+  "/templates.json":
     get:
       responses:
-        '200':
+        "200":
           description: returns the templates
           schema:
             type: object
             additionalProperties:
               type: object
-  '/objects.json':
+  "/objects.json":
     get:
       responses:
-        '200':
+        "200":
           description: returns the templates
           schema:
             type: object
             additionalProperties:
               type: object
-  '/components.json':
+  "/components.json":
     get:
       responses:
-        '200':
+        "200":
           description: returns the components
           schema:
             type: object
             additionalProperties:
               type: object
-  '/listRepl.json':
+  "/listRepl.json":
     get:
       description: List all available and active Replication Services
       responses:
@@ -960,7 +960,7 @@ paths:
                       type: string
                     description:
                       type: string
-  '/repl.json{path}':
+  "/repl.json{path}":
     post:
       description: Replicate the given node(s) using the named replication service
       parameters:
@@ -990,7 +990,7 @@ paths:
           schema:
             type: array
             items:
-              $ref: '#/definitions/ReplResource'
+              $ref: "#/definitions/ReplResource"
         - name: draft
           type: boolean
           in: formData
@@ -1033,7 +1033,7 @@ paths:
           description: A Smart Publish batch is still running; try again later
           schema:
             $ref: "#/definitions/Error"
-  '/publishStatus.json':
+  "/publishStatus.json":
     get:
       description: State of a queued Smart Publish request (queued, running, succeeded or failed)
       parameters:
@@ -1051,7 +1051,7 @@ paths:
           description: Unknown or expired job
           schema:
             $ref: "#/definitions/Error"
-  '/generateAltText.json':
+  "/generateAltText.json":
     get:
       description: Returns altTextConfigured
       responses:
@@ -1084,7 +1084,7 @@ paths:
           description: Not configured or too many requests
           schema:
             $ref: "#/definitions/Error"
-  '/ref.json{path}':
+  "/ref.json{path}":
     get:
       description: List references and their references of the given page
       parameters:
@@ -1116,7 +1116,7 @@ paths:
           description: If the path did not resolve to a resource
           schema:
             $ref: "#/definitions/Error"
-  '/refBy.json{path}':
+  "/refBy.json{path}":
     get:
       description: List all the nodes that have a reference to the given node
       parameters:
@@ -1156,7 +1156,7 @@ paths:
           description: If the path did not resolve to a resource
           schema:
             $ref: "#/definitions/Error"
-  '/uploadFiles.json{path}':
+  "/uploadFiles.json{path}":
     post:
       parameters:
         - name: path
@@ -1191,7 +1191,7 @@ paths:
           description: If the path or if the asset creation failed
           schema:
             $ref: "#/definitions/Error"
-  '/backupTenant.json{path}':
+  "/backupTenant.json{path}":
     get:
       description: Provides data about latest Site Backup
       parameters:
@@ -1226,7 +1226,7 @@ paths:
           description: Error of the failed backup
           schema:
             $ref: "#/definitions/Error"
-  '/downloadBackupTenant.json{path}':
+  "/downloadBackupTenant.json{path}":
     get:
       description: Downloads latest Site Backup
       parameters:
@@ -1245,7 +1245,7 @@ paths:
           description: Error of the failed backup
           schema:
             $ref: "#/definitions/Error"
-  '/uploadBackupTenant.json{path}':
+  "/uploadBackupTenant.json{path}":
     post:
       description: Upload Site Backup
       parameters:
@@ -1265,7 +1265,7 @@ paths:
           description: Error of the failed backup
           schema:
             $ref: "#/definitions/Error"
-  '/restoreTenant.json{path}':
+  "/restoreTenant.json{path}":
     post:
       description: Restores a previously Tenant Site Backup
       parameters:
@@ -1283,7 +1283,7 @@ paths:
           description: Error of the failed restoring
           schema:
             $ref: "#/definitions/Error"
-  '/tenants/name/available.json':
+  "/tenants/name/available.json":
     get:
       description: Checks whether the tenant name is available
       parameters:

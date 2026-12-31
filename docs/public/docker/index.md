@@ -4,11 +4,11 @@ The fastest way to get various versions of Peregrine-CMS running locally is to u
 Docker desktop is supported on Linux, Mac OS-X and on Windows Professional.
 
 > **_NOTE:_** The provided docker instances of Peregrine-CMS are for testing purposes. The contents in the docker instance is lost
-when the docker instance is terminated.
+> when the docker instance is terminated.
 
 > **_NOTE:_** Docker on Windows is known to have file system performance issues. Please install Docker Desktop and the Linux Subsystem
-on your windows computer - once installed, make sure you run the Peregrine-CMS Docker instance from your Linux Subsystem in a
-Linux path (not the mounted folders from Windows).
+> on your windows computer - once installed, make sure you run the Peregrine-CMS Docker instance from your Linux Subsystem in a
+> Linux path (not the mounted folders from Windows).
 
 ## Run Peregrine-CMS, Develop-Sling12 Branch
 
@@ -78,8 +78,8 @@ docker run -d --rm -p 8180:8080 --name peregrine-publish peregrinecms/peregrine-
 ```
 
 > `--network=host` makes the author docker instance use the host
-network interface. By default, remote replication in peregrine 
-expects a publisher to be available on port 8180.
+> network interface. By default, remote replication in peregrine 
+> expects a publisher to be available on port 8180.
 
 to stop the instances use
 

@@ -15,21 +15,21 @@ jobs:
         with:
           script: |
             const pr = context.payload.pull_request;
-            
+
             // The pull_request payload includes total additions and deletions
             const additions = pr.additions;
             const deletions = pr.deletions;
-            
+
             // Calculate absolute difference between additions and deletions
             const delta = Math.abs(additions - deletions);
-            
+
             console.log(`Additions: ${additions}`);
             console.log(`Deletions: ${deletions}`);
             console.log(`Delta: ${delta}`);
-            
+
             if (delta > 999) {
               const commentBody = `🚨 **PR Automatically Closed:** The delta between line additions and removals (${delta}) exceeds the maximum allowed limit of 999. Please break this up into smaller pull requests.`;
-            
+
               // Leave an explanatory comment
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
@@ -37,7 +37,7 @@ jobs:
                 issue_number: pr.number,
                 body: commentBody
               });
-            
+
               // Close the PR
               await github.rest.pulls.update({
                 owner: context.repo.owner,
@@ -45,7 +45,7 @@ jobs:
                 pull_number: pr.number,
                 state: 'closed'
               });
-            
+
               // Fail the action run
               core.setFailed(`PR delta of ${delta} exceeded the 999 limit.`);
             }
