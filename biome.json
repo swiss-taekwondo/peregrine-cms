@@ -1,0 +1,17 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+	"extends": ["@stkd/biome"],
+	"files": {
+		"includes": [
+			"**/*.{md,markdown,yaml,yml}",
+			"!tooling/maven/archetypes",
+			"!**/target",
+			"!docs/public/distribution/index.md",
+			"!docs/public/hatch/index.md",
+			"!docs/public/index.md",
+			"!docs/public/renditions/index.md",
+			"!docs/public/replication/root-site-new.md",
+			"!docs/public/write/index.md"
+		]
+	}
+}

@@ -17,7 +17,10 @@
     "mvn:install:full": "CMS_DIR=$(pwd) && cd $CMS_DIR/admin-base/core && mvn clean install -P autoInstallBundle && cd $CMS_DIR/platform/base && mvn clean install -P autoInstallBundle && cd $CMS_DIR/admin-base/materialize && mvn clean install -P autoInstallPackage && cd $CMS_DIR/admin-base/ui.apps && mvn clean install -P autoInstallPackage && cd $CMS_DIR/pagerenderer/vue/ui.apps && mvn clean install -P autoInstallPackage",
     "review": "node ./scripts/review.mjs",
     "review:main": "node ./scripts/review.mjs --main",
-    "review:cleanup": "node ./scripts/review-cleanup.mjs"
+    "review:cleanup": "node ./scripts/review-cleanup.mjs",
+    "format": "biome format --write",
+    "format:check": "biome format",
+    "prepare": "node .husky/install.mjs"
   },
   "author": "headwire.com, Inc",
   "license": "Apache-2.0",
@@ -37,6 +40,13 @@
     "xml-escape": "^1.1.0"
   },
   "devDependencies": {
-    "chokidar": "^4.0.3"
+    "chokidar": "^4.0.3",
+    "@biomejs/biome": "2.6.12",
+    "@stkd/biome": "^2.0.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1"
+  },
+  "lint-staged": {
+    "*.{md,markdown,yaml,yml}": "biome format --write --no-errors-on-unmatched"
   }
 }

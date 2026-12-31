@@ -56,6 +56,7 @@ if needed. It will also create the Sling Model that maps the model.
 ## Handling of the Hatch Script
 
 The Hatch script two parameters:
+
 1. The **Content** of the **template.html** file
 2. The **f** object of the **functions.js** script created with the **model.json** JSon object
 
@@ -74,11 +75,12 @@ query (find()). These two usages are the same and can be used interchangeably.
 ## HTML Tag Discovery
 
 There are two ways to find a HTML tag:
+
 1. Find it globally using **$.find(...).first()**
 2. Find it inside another already found tag
 ```js
-const table = $find('table').first()
-const row = table.find('tr').first()
+const table = $find('table').first();
+const row = table.find('tr').first();
 ```
 
 If an HTML tag is not searched and not intentionally removed by the script it will be in the
@@ -99,11 +101,13 @@ Adds an attribute to the given tag:
 **&lt;tag>.attr(attributeName, attributeValue)**
 
 Example:
+
 ```js
-const tr = $.find('tr.my-row').first()
-tr.attr('v-for', `(data, j) in storageData`)
+const tr = $.find('tr.my-row').first();
+tr.attr('v-for', `(data, j) in storageData`);
 ```
 will result in:
+
 ```html
 <tr class="my-row" v-for="(data, j) in storageData">
     ...
@@ -120,11 +124,13 @@ Add a **v-if** attribute to the given tag:
 **f.addIf(tag, rule)**
 
 Example:
+
 ```js
-const table = $.find('table.selected').first()
-f.addIf(table, 'model.mobiletablestyle === ""')
+const table = $.find('table.selected').first();
+f.addIf(table, 'model.mobiletablestyle === ""');
 ```
 will result in:
+
 ```html
 <table v-if="model.mobiletablestyle === &quot;&quot;">
     ...
@@ -138,11 +144,13 @@ Add a **v-else** attribute to the given tag:
 **f.addElse(tag, rule)
 
 Example:
+
 ```js
-const table = $.find('table.notselected').first()
-f.addElse(table)
+const table = $.find('table.notselected').first();
+f.addElse(table);
 ```
 will result in:
+
 ```html
 <table v-else="">
     ...
@@ -160,11 +168,13 @@ Adds a **v-bind:style** to the tag and removes an existing **style** attribute
 **Note**: extension is optional
 
 Example:
+
 ```js
-const td = $.find('td').first()
-f.addStyle(td, 'color', "active[j] ? 'var(--text-secondary-color) !important' : ''")
+const td = $.find('td').first();
+f.addStyle(td, 'color', "active[j] ? 'var(--text-secondary-color) !important' : ''");
 ```
 will result in:
+
 ```html
 <td v-bind:style="`background:${active[j] ? 'var(--color-red-500) !important' : ''};">
     ...
@@ -182,12 +192,14 @@ Adds a **v-for** and **:key** attribute to the tag to handle looping over an arr
 **Note**: remove is optinal and the default is **true**
 
 Example:
+
 ```js
-const tr = $.find('tr').first()
-f.addFor(tr, 'storageData', 'data')
-f.mapField(tr.find('td').first(), 'data[j]', false)
+const tr = $.find('tr').first();
+f.addFor(tr, 'storageData', 'data');
+f.mapField(tr.find('td').first(), 'data[j]', false);
 ```
 will result in:
+
 ```html
 <tr v-for="(data, i) in storageData" :key="data.path || i">
     <td>{{data[i}}</td>
@@ -206,11 +218,13 @@ Adds an attribute to the given tag:
 **f.bindAttribute(tag, attributeName, attributeValue)**
 
 Example:
+
 ```js
-const table = $.find('table').first()
-f.bindAttribute(table, 'class', 'my-class')
+const table = $.find('table').first();
+f.bindAttribute(table, 'class', 'my-class');
 ```
 will result in:
+
 ```html
 <table v-bind:class="my-class">
     ...
@@ -224,11 +238,13 @@ Adds an event to a tag most like to add a Javascript function.
 **f.bindEvent(tag, event, function)**
 
 Example:
+
 ```js
-const table = $.find('table').first()
-f.bindEvent(table, 'click', 'toggleColors()')
+const table = $.find('table').first();
+f.bindEvent(table, 'click', 'toggleColors()');
 ```
 will result in:
+
 ```html
 <table v-on:click="toggleColors()">
     ...
@@ -241,20 +257,23 @@ in our example.
 ### Map Field
 
 Adds the name surrounded by the **{{}}** to the tag and if
-* 3rd parameter is undefined adds an attribute *data-per-inline* on the tag with the given name as value
-* 3rd is false it will not do anything
-* ELSE will add *v-bind:data-per-inline* attribute with value '<3rd parameter>.<4th parameter>'
+
+- 3rd parameter is undefined adds an attribute _data-per-inline_ on the tag with the given name as value
+- 3rd is false it will not do anything
+- ELSE will add _v-bind:data-per-inline_ attribute with value '<3rd parameter>.<4th parameter>'
 
 **f.mapField(tag, name, inlineName, inlineChildName)**
 
 **Note**: if inlineName is false attributes are omitted.
 
 Example:
+
 ```js
-const td = $.find('td').first()
-f.mapField(td, 'data[j]', false)
+const td = $.find('td').first();
+f.mapField(td, 'data[j]', false);
 ```
 will result in:
+
 ```html
 <td>
     {{data[j]}}
